@@ -68,6 +68,7 @@ final class NotchFleet {
     private var weeklyRing: WeeklyRing = .off
     private var weeklyRingDashed: Bool = false
     private var showsNotchReadings: Bool = true
+    private var splitsTwoProvidersAcrossNotch: Bool = true
     private var weeklyReading: Bool = false
     private var showsRemainingInNotch: Bool = false
     private var shutRingsWhenSpent: Bool = true
@@ -242,6 +243,13 @@ final class NotchFleet {
         }
     }
 
+    func apply(splitsTwoProvidersAcrossNotch: Bool) {
+        self.splitsTwoProvidersAcrossNotch = splitsTwoProvidersAcrossNotch
+        for controller in controllers.values {
+            controller.apply(splitsTwoProvidersAcrossNotch: splitsTwoProvidersAcrossNotch)
+        }
+    }
+
     func apply(weeklyReading: Bool) {
         self.weeklyReading = weeklyReading
         for controller in controllers.values {
@@ -317,7 +325,7 @@ final class NotchFleet {
     func apply(typographyScale: CGFloat) {
         self.typographyScale = typographyScale
         for controller in controllers.values {
-            controller.model.typographyScale = typographyScale
+            controller.apply(typographyScale: typographyScale)
         }
     }
 
@@ -588,6 +596,7 @@ final class NotchFleet {
         controller.model.weeklyRing = weeklyRing
         controller.model.weeklyRingDashed = weeklyRingDashed
         controller.model.showsNotchReadings = showsNotchReadings
+        controller.model.splitsTwoProvidersAcrossNotch = splitsTwoProvidersAcrossNotch
         controller.model.weeklyReading = weeklyReading
         controller.model.showsRemainingInNotch = showsRemainingInNotch
         controller.model.shutRingsWhenSpent = shutRingsWhenSpent

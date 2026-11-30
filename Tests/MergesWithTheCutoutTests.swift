@@ -1444,4 +1444,96 @@ extension MergesWithTheCutoutTests {
         XCTAssertTrue(path.contains(at(far + r, neck.holeDepth - r)), "the end is filled up to its curve")
         XCTAssertTrue(path.contains(at(-(r + 1) + 0.5, foot)), "the foot runs on to the corner's start")
     }
+
+    func testTwoProvidersSplitAcrossTheCutoutWithPercentagesBesideEachRing() throws {
+        let screen = Notched()
+        let hole = try hole(screen)
+        for offset in [CGFloat(0), -2 * NotchGeometry.cutoutTravel] {
+            let m = twoRings(screen, offset: offset, readings: true)
+            XCTAssertTrue(m.mergesWithCutout)
+            XCTAssertTrue(m.splitsTwoProvidersAcrossCutout)
+            XCTAssertTrue(m.showsInlineReadingBesideRing)
+            XCTAssertFalse(m.showsCellReading)
+            XCTAssertFalse(m.readsAcrossTheCutout)
+            XCTAssertEqual(m.wings.count, 2)
+
+            let leftWing = try XCTUnwrap(m.wings.first { $0.onTheLeft })
+            let rightWing = try XCTUnwrap(m.wings.first { !$0.onTheLeft })
+            XCTAssertEqual(leftWing.cellIndices, 0..<1)
+            XCTAssertEqual(rightWing.cellIndices, 1..<2)
+            XCTAssertGreaterThan(leftWing.length, 0)
+            XCTAssertGreaterThan(rightWing.length, 0)
+
+            let frame = panel(m, screen)
+            let leftRingScreenX = frame.minX + m.ringAlong(index: 0, in: m.wings)
+            let rightRingScreenX = frame.minX + m.ringAlong(index: 1, in: m.wings)
+            XCTAssertLessThan(leftRingScreenX, hole.left)
+            XCTAssertGreaterThan(rightRingScreenX, hole.wall)
+
+            let geometry = CursorGeometry(
+                model: m,
+                placement: NotchPlacement(edge: .top, panelSize: frame.size)
+            )
+            XCTAssertEqual(geometry.cellIndex(along: m.ringAlong(index: 0, in: m.wings)), 0)
+            XCTAssertEqual(geometry.cellIndex(along: m.ringAlong(index: 1, in: m.wings)), 1)
+            let leftReadingAlong = m.ringAlong(index: 0, in: m.wings)
+                + (NotchLayout.ringDiameter / 2 + NotchLayout.ringLabelGap + 5) * m.sizeScale
+            let rightReadingAlong = m.ringAlong(index: 1, in: m.wings)
+                + (NotchLayout.ringDiameter / 2 + NotchLayout.ringLabelGap + 5) * m.sizeScale
+            XCTAssertEqual(geometry.cellIndex(along: leftReadingAlong), 0)
+            XCTAssertEqual(geometry.cellIndex(along: rightReadingAlong), 1)
+            XCTAssertNil(geometry.cellIndex(along: frame.width / 2))
+
+            let rep = try XCTUnwrap(render(m))
+            let leftInk = whitePixels(rep, from: leftWing.lead, to: leftWing.lead + leftWing.length,
+                                      depth: m.contentDepth * m.sizeScale)
+            let rightInk = whitePixels(rep, from: rightWing.lead, to: rightWing.lead + rightWing.length,
+                                       depth: m.contentDepth * m.sizeScale)
+            XCTAssertGreaterThan(leftInk, 40, "offset \(offset): left wing has no ring/percentage ink")
+            XCTAssertGreaterThan(rightInk, 40, "offset \(offset): right wing has no ring/percentage ink")
+        }
+
+        let noReadings = twoRings(screen, offset: 0, readings: false)
+        XCTAssertTrue(noReadings.splitsTwoProvidersAcrossCutout)
+        XCTAssertFalse(noReadings.showsInlineReadingBesideRing)
+        XCTAssertLessThan(noReadings.wings[0].length, twoRings(screen, offset: 0, readings: true).wings[0].length)
+
+        let unsplit = twoRings(screen, offset: 0, readings: true, split: false)
+        XCTAssertFalse(unsplit.splitsTwoProvidersAcrossCutout)
+        XCTAssertEqual(unsplit.cellWing.cellIndices, 0..<2)
+
+        let held = twoRings(screen, offset: 0, readings: true)
+        held.holdsOffTheCutout = true
+        held.adopt(screen: screen)
+        XCTAssertFalse(held.splitsTwoProvidersAcrossCutout)
+        XCTAssertEqual(held.wings.filter { $0.length > 0 }.count, 1)
+
+        let folded = twoRings(screen, offset: 0, readings: true, open: false)
+        XCTAssertTrue(folded.splitsTwoProvidersAcrossCutout)
+        XCTAssertTrue(folded.wings.allSatisfy { $0.length == 0 })
+    }
+
+    private func twoRings(_ screen: ScreenDescribing, offset: CGFloat,
+                          readings: Bool, split: Bool = true, open: Bool = true) -> NotchViewModel {
+        let m = NotchViewModel()
+        m.edge = .top
+        m.surfaceStyle = .solid
+        m.accentColor = .blue
+        m.showsNotchReadings = readings
+        m.splitsTwoProvidersAcrossNotch = split
+        m.alongOffset = offset
+        m.snapshots = [
+            ProviderSnapshot(
+                id: "codex", displayName: "Codex", glyph: .openai, fidelity: .official, status: .ok,
+                windows: [LimitWindow(id: "w1", label: "5h", usedFraction: 0.42)],
+                headlineID: "w1"),
+            ProviderSnapshot(
+                id: "gemini", displayName: "Antigravity", glyph: .antigravity, fidelity: .official, status: .ok,
+                windows: [LimitWindow(id: "w2", label: "5h", usedFraction: 0.73)],
+                headlineID: "w2")
+        ]
+        m.adopt(screen: screen)
+        m.isExpanded = open
+        return m
+    }
 }

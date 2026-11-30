@@ -678,6 +678,10 @@ struct ProviderReading: View {
     /// How wide it is drawn across the Mac's notch, in design points — what
     /// the side carrying it is sized to.
     var acrossWidth: CGFloat {
+        acrossWidth(typographyScale: typographyScale)
+    }
+
+    func acrossWidth(typographyScale: CGFloat) -> CGFloat {
         let size = (isPair ? Typography.percentPairAcrossSize : Typography.percentAcrossSize) * typographyScale
         let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
         return ceil((text as NSString).size(withAttributes: [.font: font]).width)

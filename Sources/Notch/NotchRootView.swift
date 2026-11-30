@@ -37,7 +37,7 @@ struct NotchRootView: View {
                         // The side carrying the percentage across the Mac's
                         // notch is as long as the number: "9%" to "10%" eases
                         // it longer rather than stepping.
-                        .animation(motion(NotchMotion.reading), value: model.readingAcrossTextWidth)
+                        .animation(motion(NotchMotion.reading), value: model.readingWidthAnimationKey)
                 }
 
                 // A floating slab has no flare for the handles to hang off —
@@ -422,9 +422,19 @@ struct NotchRootView: View {
             // mirrored and nothing else: the point of it is that the hardware's
             // notch has the app either side of it, not that every number is
             // printed twice.
-            .overlay(alignment: contentAlignment) { if wing.carriesCells { cells } }
+            .overlay(alignment: model.splitsTwoProvidersAcrossCutout
+                ? (wing.onTheLeft ? .topTrailing : .topLeading)
+                : contentAlignment) {
+                if model.splitsTwoProvidersAcrossCutout {
+                    splitWingContent(for: wing)
+                } else if wing.carriesCells {
+                    cells
+                }
+            }
             .overlay(alignment: wing.onTheLeft ? .topTrailing : .topLeading) {
-                if !wing.carriesCells { readingAcross(wing) }
+                if !model.splitsTwoProvidersAcrossCutout && !wing.carriesCells {
+                    readingAcross(wing)
+                }
             }
             // Masked by the notch itself, not by its bounding box. Without this
             // the cells simply sit on top of a shrinking shape and appear to
@@ -568,56 +578,61 @@ struct NotchRootView: View {
     private var leadIn: CGFloat { model.cellsLeadIn }
 
     @ViewBuilder
+    private func cellView(index: Int, snapshot: ProviderSnapshot) -> some View {
+        ProviderCell(
+            snapshot: snapshot,
+            activity: model.activity(for: snapshot),
+            isRefreshing: model.isRefreshing(snapshot),
+            weeklyRing: model.weeklyRing,
+            showsWeeklyReading: model.weeklyReading,
+            showsReading: model.showsCellReading,
+            showsRemaining: model.showsRemainingInNotch,
+            shutRingsWhenSpent: model.shutRingsWhenSpent
+        )
+            // The ring colours were sampled for a black notch and go faint
+            // over the floating slab's clear glass on a light desktop, so
+            // each ring gets a ground of its own, as the Dock's icons do.
+            // A background, so the cell's size is untouched, and mounted
+            // here, under the fade and slide below, so it never shows
+            // without its ring.
+            .background(alignment: model.showsCellReading ? .top : .center) {
+                if model.floats && !reduceTransparency {
+                    Circle()
+                        .fill(Palette.dockRingBacking)
+                        .frame(width: NotchLayout.ringDiameter, height: NotchLayout.ringDiameter)
+                }
+            }
+            // Pinned to what the cell claims along the stack, or the drawn
+            // rings stop lining up with the centres `ringCenter` hands to
+            // the hover bands and the tooltip tails. Across a horizontal
+            // edge that is the ring alone — the label sits below it, in the
+            // notch's depth, and claims nothing here.
+            .frame(width: model.edge.isVertical ? nil : NotchLayout.cellAlong(for: model.edge))
+            .onGeometryChange(for: CGRect.self) { geometry in
+                geometry.frame(in: .named(Self.panelSpace))
+            } action: { frame in
+                model.renderedCellFrames[snapshot.id] = frame
+            }
+            .onDisappear { model.renderedCellFrames.removeValue(forKey: snapshot.id) }
+            .opacity(model.isExpanded ? 1 : 0)
+            // A short slide toward the edge, no scaling: the clip is
+            // already doing the concealing, and scaling on top of it
+            // reads as two effects fighting.
+            .offset(
+                x: model.isExpanded ? 0 : model.edge.outward.x * Design.px(28),
+                y: model.isExpanded ? 0 : model.edge.outward.y * Design.px(28)
+            )
+            .animation(motion(NotchMotion.stagger(index: index)), value: model.isExpanded)
+            .transition(.opacity.combined(with: .offset(
+                x: model.edge.outward.x * Design.px(28),
+                y: model.edge.outward.y * Design.px(28)
+            )).animation(motion(NotchMotion.unfold)))
+    }
+
+    @ViewBuilder
     private var cells: some View {
         let stack = ForEach(Array(model.snapshots.enumerated()), id: \.element.id) { index, snapshot in
-            ProviderCell(
-                snapshot: snapshot,
-                activity: model.activity(for: snapshot),
-                isRefreshing: model.isRefreshing(snapshot),
-                weeklyRing: model.weeklyRing,
-                showsWeeklyReading: model.weeklyReading,
-                showsReading: model.showsCellReading,
-                showsRemaining: model.showsRemainingInNotch,
-                shutRingsWhenSpent: model.shutRingsWhenSpent
-            )
-                // The ring colours were sampled for a black notch and go faint
-                // over the floating slab's clear glass on a light desktop, so
-                // each ring gets a ground of its own, as the Dock's icons do.
-                // A background, so the cell's size is untouched, and mounted
-                // here, under the fade and slide below, so it never shows
-                // without its ring.
-                .background(alignment: model.showsCellReading ? .top : .center) {
-                    if model.floats && !reduceTransparency {
-                        Circle()
-                            .fill(Palette.dockRingBacking)
-                            .frame(width: NotchLayout.ringDiameter, height: NotchLayout.ringDiameter)
-                    }
-                }
-                // Pinned to what the cell claims along the stack, or the drawn
-                // rings stop lining up with the centres `ringCenter` hands to
-                // the hover bands and the tooltip tails. Across a horizontal
-                // edge that is the ring alone — the label sits below it, in the
-                // notch's depth, and claims nothing here.
-                .frame(width: model.edge.isVertical ? nil : NotchLayout.cellAlong(for: model.edge))
-                .onGeometryChange(for: CGRect.self) { geometry in
-                    geometry.frame(in: .named(Self.panelSpace))
-                } action: { frame in
-                    model.renderedCellFrames[snapshot.id] = frame
-                }
-                .onDisappear { model.renderedCellFrames.removeValue(forKey: snapshot.id) }
-                .opacity(model.isExpanded ? 1 : 0)
-                // A short slide toward the edge, no scaling: the clip is
-                // already doing the concealing, and scaling on top of it
-                // reads as two effects fighting.
-                .offset(
-                    x: model.isExpanded ? 0 : model.edge.outward.x * Design.px(28),
-                    y: model.isExpanded ? 0 : model.edge.outward.y * Design.px(28)
-                )
-                .animation(motion(NotchMotion.stagger(index: index)), value: model.isExpanded)
-                .transition(.opacity.combined(with: .offset(
-                    x: model.edge.outward.x * Design.px(28),
-                    y: model.edge.outward.y * Design.px(28)
-                )).animation(motion(NotchMotion.unfold)))
+            cellView(index: index, snapshot: snapshot)
         }
 
         Group {
@@ -635,6 +650,38 @@ struct NotchRootView: View {
             }
         }
         .allowsHitTesting(model.isExpanded)
+    }
+
+    @ViewBuilder
+    private func splitWingContent(for wing: NotchViewModel.Wing) -> some View {
+        if let index = wing.cellIndices.first, model.snapshots.indices.contains(index) {
+            let snapshot = model.snapshots[index]
+            let readingWidth = model.acrossReadingWidth(for: snapshot)
+            let wallInset = model.cutoutBleed + NotchLayout.ringMargin(for: model.edge)
+            HStack(spacing: NotchLayout.ringLabelGap) {
+                cellView(index: index, snapshot: snapshot)
+                if model.showsInlineReadingBesideRing {
+                    ProviderReading(
+                        snapshot: snapshot,
+                        weeklyRing: model.weeklyRing,
+                        showsWeeklyReading: model.weeklyReading,
+                        showsRemaining: model.showsRemainingInNotch,
+                        across: readingWidth,
+                        acrossAlignment: .leading
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .opacity(model.isExpanded ? 1 : 0)
+                    .animation(motion(NotchMotion.stagger(index: index)), value: model.isExpanded)
+                    .transition(.opacity.animation(motion(NotchMotion.unfold)))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(wing.onTheLeft ? .trailing : .leading, wallInset)
+            .frame(height: model.contentDepth)
+            .allowsHitTesting(model.isExpanded)
+        }
     }
 
     /// **The one ring's percentage, on the other side of the Mac's notch** —
@@ -748,7 +795,7 @@ struct NotchRootView: View {
     }
 
     private func tooltipTailOffset(index: Int, snapshot: ProviderSnapshot) -> CGFloat {
-        model.ringAlong(index: index, in: model.cellWing)
+        model.ringAlong(index: index, in: model.wings)
             - model.tooltipAlong(index: index, length: tooltipLength(snapshot))
     }
 

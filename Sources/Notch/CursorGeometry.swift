@@ -23,7 +23,7 @@ final class CursorGeometry {
     }
 
     private func ringAlong(index: Int) -> CGFloat {
-        model.ringAlong(index: index, in: cellWing, spacing: cellSpacing)
+        model.ringAlong(index: index, in: wings, spacing: cellSpacing)
     }
 
     func cellIndex(at point: CGPoint) -> Int? {
@@ -37,6 +37,22 @@ final class CursorGeometry {
     }
 
     func cellIndex(along: CGFloat) -> Int? {
+        if model.splitsTwoProvidersAcrossCutout {
+            for wing in wings where wing.length > 0 {
+                guard model.alongWithin(along, of: wing) != nil,
+                      let index = wing.cellIndices.first,
+                      model.snapshots.indices.contains(index)
+                else { continue }
+                let wallOverlap = model.cutout?.overlap ?? NotchGeometry.cutoutOverlap
+                let flareInset = model.flare * model.sizeScale * 0.5
+                let visibleStart = wing.onTheLeft ? wing.lead + flareInset : wing.lead + wallOverlap
+                let visibleEnd = wing.onTheLeft ? wing.lead + wing.length - wallOverlap : wing.lead + wing.length - flareInset
+                if along >= visibleStart && along <= visibleEnd {
+                    return index
+                }
+            }
+            return nil
+        }
         guard model.alongWithin(along, of: cellWing) != nil else { return nil }
         let pitch = (NotchLayout.cellAlong(for: model.edge) + cellSpacing) * model.sizeScale
         for index in model.snapshots.indices {
@@ -213,7 +229,7 @@ final class CursorGeometry {
         let size = UpdateCard.size(for: model.edge.tooltipDirection)
         let across = model.edge.isVertical ? size.width : size.height
         let along = model.edge.isVertical ? size.height : size.width
-        let centre = model.cardAlong(centredOn: cellWing.lead + cellWing.length / 2, length: along)
+        let centre = model.cardAlong(centredOn: model.notchMiddleAlong, length: along)
         return placement.rect(
             along: centre - along / 2,
             across: model.notchDrawnDepth + model.edgeGap,

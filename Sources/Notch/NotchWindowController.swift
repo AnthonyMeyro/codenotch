@@ -1760,6 +1760,20 @@ final class NotchWindowController {
         updateInteractiveRects()
     }
 
+    func apply(splitsTwoProvidersAcrossNotch: Bool) {
+        guard model.splitsTwoProvidersAcrossNotch != splitsTwoProvidersAcrossNotch else { return }
+        model.splitsTwoProvidersAcrossNotch = splitsTwoProvidersAcrossNotch
+        relocate()
+        updateInteractiveRects()
+    }
+
+    func apply(typographyScale: CGFloat) {
+        guard model.typographyScale != typographyScale else { return }
+        model.typographyScale = typographyScale
+        relocate()
+        updateInteractiveRects()
+    }
+
     func apply(scale: CGFloat) {
         // Against the setting, not against `sizeScale`: the hardware's own notch
         // answers that one, so comparing with it would drop every change the

@@ -346,6 +346,13 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(showsNotchReadings, forKey: Keys.showsNotchReadings) }
     }
 
+    /// Whether two providers at a notched top edge split across both sides of
+    /// the Mac's cutout (first on the left, second on the right), keeping full
+    /// ring height with each percentage beside its ring when readings are on.
+    @Published var splitsTwoProvidersAcrossNotch: Bool {
+        didSet { defaults.set(splitsTwoProvidersAcrossNotch, forKey: Keys.splitsTwoProvidersAcrossNotch) }
+    }
+
     /// Whether the notch reads what is left rather than what is spent: the
     /// figure under each ring, the arcs' sweep, and the card's bars and
     /// percentages.
@@ -832,6 +839,7 @@ final class Preferences: ObservableObject {
         static let weeklyRing = "weeklyRing"
         static let weeklyRingDashed = "weeklyRingDashed"
         static let showsNotchReadings = "showsNotchReadings"
+        static let splitsTwoProvidersAcrossNotch = "splitsTwoProvidersAcrossNotch"
         static let weeklyReading = "weeklyReading"
         static let shutRingsWhenSpent = "shutRingsWhenSpent"
         static let autoOrderByRemaining = "autoOrderByRemaining"
@@ -1319,6 +1327,7 @@ final class Preferences: ObservableObject {
         // every reading looks, and nobody asked for it on their behalf.
         self.weeklyRingDashed = defaults.object(forKey: Keys.weeklyRingDashed) as? Bool ?? false
         self.showsNotchReadings = defaults.object(forKey: Keys.showsNotchReadings) as? Bool ?? true
+        self.splitsTwoProvidersAcrossNotch = defaults.object(forKey: Keys.splitsTwoProvidersAcrossNotch) as? Bool ?? true
         self.weeklyReading = defaults.object(forKey: Keys.weeklyReading) as? Bool ?? false
         // Off by default: it swaps what every meter means, and that is a
         // choice for whoever budgets from the other end.

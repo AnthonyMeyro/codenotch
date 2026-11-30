@@ -273,6 +273,9 @@ final class NotchViewModel: ObservableObject {
     /// Whether each ring carries its percentage beside the hardware notch.
     /// Mirrors the Appearance setting; see `showsCellReading`.
     @Published var showsNotchReadings = false
+    /// Whether two providers beside a Mac's cutout split across both sides of
+    /// it (first on the left, second on the right), keeping full ring height.
+    @Published var splitsTwoProvidersAcrossNotch = true
     /// Whether the notch reads what is left rather than what is spent.
     /// Mirrors the Appearance setting; the figure and the arcs' sweep follow
     /// it, the bands still judge by what is spent.
@@ -313,7 +316,23 @@ final class NotchViewModel: ObservableObject {
 
     /// Where a ring's centre falls along the panel, on a given copy of the bar.
     func ringAlong(index: Int, in wing: Wing, spacing: CGFloat? = nil) -> CGFloat {
-        wing.lead + ringCenter(index: index, spacing: spacing) * sizeScale
+        if splitsTwoProvidersAcrossCutout, wing.cellIndices.contains(index) {
+            let halfRing = NotchLayout.ringDiameter / 2
+            let offsetInWing = wing.onTheLeft
+                ? flare + NotchLayout.padStart(for: edge) + halfRing
+                : cutoutBleed + NotchLayout.ringMargin(for: edge) + halfRing
+            return wing.lead + offsetInWing * sizeScale
+        }
+        let localIndex = wing.cellIndices.contains(index)
+            ? index - wing.cellIndices.lowerBound
+            : index
+        return wing.lead + ringCenter(index: localIndex, spacing: spacing) * sizeScale
+    }
+
+    /// Where snapshot `index`'s ring centre falls across all drawn wings.
+    func ringAlong(index: Int, in wings: [Wing], spacing: CGFloat? = nil) -> CGFloat {
+        let targetWing = wings.first(where: { $0.cellIndices.contains(index) }) ?? cellWing(in: wings)
+        return ringAlong(index: index, in: targetWing, spacing: spacing)
     }
 
     /// And how far along a copy a point in the panel is, in the notch's own
@@ -325,11 +344,16 @@ final class NotchViewModel: ObservableObject {
     }
 
     func tooltipAlong(index: Int, length: CGFloat) -> CGFloat {
-        cardAlong(centredOn: ringAlong(index: index, in: cellWing), length: length)
+        cardAlong(centredOn: ringAlong(index: index, in: wings), length: length)
     }
 
     /// The notch's middle, along the panel — what the update card hangs from.
-    var notchMiddleAlong: CGFloat { cellWing.lead + cellWing.length / 2 }
+    var notchMiddleAlong: CGFloat {
+        if splitsTwoProvidersAcrossCutout, let span = mergedSpan {
+            return span.lead + span.length / 2
+        }
+        return cellWing.lead + cellWing.length / 2
+    }
 
     /// A card `length` long centred on `centre`, kept on the screen.
     func cardAlong(centredOn centre: CGFloat, length: CGFloat) -> CGFloat {
@@ -495,6 +519,8 @@ final class NotchViewModel: ObservableObject {
         /// Whether this copy carries the readings. Only one does; the other is
         /// the container and nothing else.
         var carriesCells: Bool
+        /// Snapshot indices rendered inside this copy.
+        var cellIndices: Range<Int> = 0..<0
         /// **How long this copy is drawn**, in panel points — and for the copy
         /// that carries nothing, how far the notch has widened.
         ///
@@ -526,8 +552,17 @@ final class NotchViewModel: ObservableObject {
         guard let cutout else { return shapeLength(cellCount: cellCount) * sizeScale }
         let plain = NotchLayout.shapeLength(cellCount: cellCount, edge: edge, flare: flare,
                                             spacing: cellSpacing(cellCount: cellCount))
+        var wingReach = plain * requestedScale
+        if splitsTwoProvidersAcrossNotch, cellCount == 2, edge == .top, !floats {
+            let splitScale = (cutout.depth + NotchRootView.bezelBleed)
+                / (2 * NotchLayout.ringMargin(for: edge) + NotchLayout.ringDiameter)
+            let maxSplit = snapshots.prefix(2).map {
+                splitWingDesignLength(for: $0, scale: splitScale, wallOverlap: 0) * splitScale
+            }.max() ?? 0
+            wingReach = max(wingReach, maxSplit)
+        }
         return cutout.width - 2 * NotchGeometry.cutoutOverlap
-            + 2 * (plain * requestedScale + 2 * NotchGeometry.cutoutDeepest)
+            + 2 * (wingReach + 2 * NotchGeometry.cutoutDeepest)
     }
 
     /// **Every drawn copy of the notch.**
@@ -552,6 +587,7 @@ final class NotchViewModel: ObservableObject {
         guard let cutout else {
             return [Wing(id: 0, lead: slack + (shapeLength * sizeScale - drawn) / 2,
                          onTheLeft: false, carriesCells: true,
+                         cellIndices: 0..<snapshots.count,
                          length: drawn, depth: notchDepth)]
         }
         // Measured out from the hole's own centre, which is the panel's centre
@@ -569,10 +605,34 @@ final class NotchViewModel: ObservableObject {
         // the hole it has been dragged to.
         let carryingLeft = mergesWithCutout ? cutout.atTrailingEnd
                                             : (holdsOffTheCutout ? false : cutout.atTrailingEnd)
+
+        if splitsTwoProvidersAcrossCutout {
+            let leftLength = isExpanded ? splitWingDesignLength(for: snapshots[0]) * sizeScale : 0
+            let rightLength = isExpanded ? splitWingDesignLength(for: snapshots[1]) * sizeScale : 0
+            let carryingLength = carryingLeft ? leftLength : rightLength
+            let otherLength = carryingLeft ? rightLength : leftLength
+            let carrying = Wing(id: 0,
+                                lead: lead(onTheLeft: carryingLeft, overlap: cutout.overlap,
+                                           length: carryingLength),
+                                onTheLeft: carryingLeft, carriesCells: true,
+                                cellIndices: carryingLeft ? (0..<1) : (1..<2),
+                                length: carryingLength, depth: notchDepth)
+            let otherLeft = !carryingLeft
+            let other = Wing(id: 1,
+                             lead: lead(onTheLeft: otherLeft, overlap: cutout.overlap,
+                                        length: otherLength),
+                             onTheLeft: otherLeft, carriesCells: false,
+                             cellIndices: otherLeft ? (0..<1) : (1..<2),
+                             length: otherLength,
+                             depth: (cutout.depth + NotchRootView.bezelBleed) / max(sizeScale, 0.0001))
+            return otherLeft ? [other, carrying] : [carrying, other]
+        }
+
         let carrying = Wing(id: 0,
                             lead: lead(onTheLeft: carryingLeft, overlap: cutout.overlap,
                                        length: drawn),
                             onTheLeft: carryingLeft, carriesCells: true,
+                            cellIndices: 0..<snapshots.count,
                             length: drawn, depth: notchDepth)
 
         // **And the notch widening on the other side** — always exactly the
@@ -589,6 +649,7 @@ final class NotchViewModel: ObservableObject {
         let other = Wing(id: 1,
                          lead: lead(onTheLeft: otherLeft, overlap: otherOverlap, length: widened),
                          onTheLeft: otherLeft, carriesCells: false,
+                         cellIndices: 0..<0,
                          length: widened,
                          depth: (cutout.depth + NotchRootView.bezelBleed) / max(sizeScale, 0.0001))
         return otherLeft ? [other, carrying] : [carrying, other]
@@ -791,6 +852,7 @@ final class NotchViewModel: ObservableObject {
     func cellWing(in wings: [Wing]) -> Wing {
         wings.first { $0.carriesCells }
             ?? Wing(id: 0, lead: slack, onTheLeft: false, carriesCells: true,
+                    cellIndices: 0..<snapshots.count,
                     length: notchLength * sizeScale, depth: notchDepth)
     }
 
@@ -1015,8 +1077,19 @@ final class NotchViewModel: ObservableObject {
     /// to around 30 at the top of the size range, and smaller below it. That
     /// is a trade to offer rather than to make, and there is no floor under it:
     /// asked for, it is drawn, however small the strip leaves it.
+    /// Whether two providers are split across both sides of the Mac's notch:
+    /// first on the left wing, second on the right wing.
+    var splitsTwoProvidersAcrossCutout: Bool {
+        splitsTwoProvidersAcrossNotch && mergesWithCutout && snapshots.count == 2
+    }
+
+    /// Whether each split wing renders its provider's percentage beside its ring.
+    var showsInlineReadingBesideRing: Bool {
+        showsNotchReadings && splitsTwoProvidersAcrossCutout
+    }
+
     var showsCellReading: Bool {
-        showsNotchReadings && !readsAcrossTheCutout
+        showsNotchReadings && !readsAcrossTheCutout && !splitsTwoProvidersAcrossCutout
     }
 
     /// **Whether the one ring's percentage is on the other side of the Mac's
@@ -1048,12 +1121,42 @@ final class NotchViewModel: ObservableObject {
         return from...max(from, min(from + readingAcrossTextWidth, room))
     }
 
+    func acrossReadingWidth(for snapshot: ProviderSnapshot) -> CGFloat {
+        ProviderReading(snapshot: snapshot, weeklyRing: weeklyRing,
+                        showsWeeklyReading: weeklyReading,
+                        showsRemaining: showsRemainingInNotch)
+            .acrossWidth(typographyScale: typographyScale)
+    }
+
     /// The width of the percentage across the Mac's notch, in design points.
     var readingAcrossTextWidth: CGFloat {
         guard let snapshot = snapshots.first else { return 0 }
-        return ProviderReading(snapshot: snapshot, weeklyRing: weeklyRing,
-                               showsWeeklyReading: weeklyReading,
-                               showsRemaining: showsRemainingInNotch).acrossWidth
+        return acrossReadingWidth(for: snapshot)
+    }
+
+    /// Design length of one wing in dual-provider split mode.
+    func splitWingDesignLength(for snapshot: ProviderSnapshot,
+                               scale: CGFloat? = nil,
+                               wallOverlap: CGFloat? = nil) -> CGFloat {
+        let effectiveScale = max(scale ?? sizeScale, 0.0001)
+        let wall = (wallOverlap ?? cutout?.overlap ?? NotchGeometry.cutoutOverlap) / effectiveScale
+        let reading = showsInlineReadingBesideRing
+            ? NotchLayout.ringLabelGap + acrossReadingWidth(for: snapshot)
+            : 0
+        return wall
+            + NotchLayout.ringMargin(for: edge)
+            + NotchLayout.ringDiameter
+            + reading
+            + NotchLayout.padStart(for: edge)
+            + flare
+    }
+
+    /// Triggers smooth wing-length animation when any inline/across reading width changes.
+    var readingWidthAnimationKey: [CGFloat] {
+        if showsInlineReadingBesideRing {
+            return snapshots.prefix(2).map { acrossReadingWidth(for: $0) }
+        }
+        return [readingAcrossTextWidth]
     }
 
     /// **How long the side carrying it needs to be**, in design points: out of
@@ -1136,10 +1239,19 @@ final class NotchViewModel: ObservableObject {
     /// the gear is their sibling there, not a fixture of a taller stack.
     var orbScale: CGFloat { 1 }
 
+    private var handleWingDesignLength: CGFloat {
+        if splitsTwoProvidersAcrossCutout,
+           let index = handleWing.cellIndices.first,
+           snapshots.indices.contains(index) {
+            return splitWingDesignLength(for: snapshots[index])
+        }
+        return shapeLength
+    }
+
     var orbAlong: CGFloat {
         // Never into the hole: on the left of it, the settings handle hangs
         // off the copy's *leading* tip, which is its outer one there.
-        guard orbHugsCorner else { return carriedOnTheLeft ? 0 : shapeLength }
+        guard orbHugsCorner else { return carriedOnTheLeft ? 0 : handleWingDesignLength }
         return cornerCentreAlong
             + NotchLayout.orbCornerOffset(corner: drawnCornerRadius, scale: orbScale)
     }
@@ -1148,8 +1260,9 @@ final class NotchViewModel: ObservableObject {
     /// so revealing the settings button cannot put it beyond the screen.
     var trailingExtent: CGFloat {
         guard showsHandles else { return 0 }
-        return (max(0, orbAlong - shapeLength + orbHotZone / 2,
-             gripAlong - shapeLength + NotchLayout.gripHotZone / 2) * sizeScale).rounded(.up)
+        let length = handleWingDesignLength
+        return (max(0, orbAlong - length + orbHotZone / 2,
+             gripAlong - length + NotchLayout.gripHotZone / 2) * sizeScale).rounded(.up)
     }
 
     /// The room the settings button and its grip need past the notch's end,

@@ -226,38 +226,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let remoteProviders: [UsageProvider] = preferences.remoteHosts
                 .filter { $0.isEnabled && $0.isConfigured }
                 .map { $0.makeProvider() }
-            let allProviders: [UsageProvider] = claudeProviders
-                + [CursorLocalProvider()]
-                + codexProfiles.map { CodexLocalProvider(profile: $0) }
-                + antigravityProfiles.map { AntigravityProvider(profile: $0) }
-                + [GLMProvider(), MiniMaxProvider(web: miniMaxWeb), GrokBotProvider(), DevinLocalProvider(), OpenCodeProvider()]
-                + grokProfiles.map { GrokLocalProvider(profile: $0) }
-                + commandCodeProfiles.map { CommandCodeProvider(profile: $0) }
-                + [GitHubCopilotProvider(), KimiProvider(), KiroProvider(), AmpProvider(),
-                   ApifyProvider(), KiloProvider(), HiggsfieldProvider(), KreaProvider(),
-                   MuseLocalProvider(),
-                   OllamaLocalProvider(endpoint: URL(string: preferences.ollamaEndpoint)!),
-                   LMStudioLocalProvider(endpoint: URL(string: preferences.lmstudioEndpoint)!),
-                   OMLXLocalProvider(endpoint: URL(string: preferences.omlxEndpoint)!),
-                   OllamaProvider(),
-                   // A closure, not the value: the provider is an actor and
-                   // re-reads the budget on every fetch, so a ceiling typed
-                   // into Settings applies without a restart.
-                   GeminiAPIProvider(budget: {
-                       Preferences.storedEffectiveCeiling(for: "gemini-api")
-                   })]
-                + {
-                    let manual = ManualProvider(
-                        limitProvider: { Preferences.storedManualProviderLimit() },
-                        scheduleProvider: { Preferences.storedManualProviderSchedule() }
-                    )
-                    self.manualProvider = manual
-                    return [manual as UsageProvider]
-                }()
-                + [DeepSeekProvider(web: deepSeek)]
-                + webProviders
-                + customProviders
-                + remoteProviders
+            var allProviders: [UsageProvider] = []
+            allProviders.append(contentsOf: claudeProviders)
+            allProviders.append(CursorLocalProvider())
+            allProviders.append(contentsOf: codexProfiles.map { CodexLocalProvider(profile: $0) })
+            allProviders.append(contentsOf: antigravityProfiles.map { AntigravityProvider(profile: $0) })
+            allProviders.append(contentsOf: [GLMProvider(), MiniMaxProvider(web: miniMaxWeb), GrokBotProvider(), DevinLocalProvider(), OpenCodeProvider()] as [UsageProvider])
+            allProviders.append(contentsOf: grokProfiles.map { GrokLocalProvider(profile: $0) })
+            allProviders.append(contentsOf: commandCodeProfiles.map { CommandCodeProvider(profile: $0) })
+            allProviders.append(contentsOf: [
+                GitHubCopilotProvider(), KimiProvider(), KiroProvider(), AmpProvider(),
+                ApifyProvider(), KiloProvider(), HiggsfieldProvider(), KreaProvider(),
+                MuseLocalProvider(),
+                OllamaLocalProvider(endpoint: URL(string: preferences.ollamaEndpoint)!),
+                LMStudioLocalProvider(endpoint: URL(string: preferences.lmstudioEndpoint)!),
+                OMLXLocalProvider(endpoint: URL(string: preferences.omlxEndpoint)!),
+                OllamaProvider(),
+                // A closure, not the value: the provider is an actor and
+                // re-reads the budget on every fetch, so a ceiling typed
+                // into Settings applies without a restart.
+                GeminiAPIProvider(budget: {
+                    Preferences.storedEffectiveCeiling(for: "gemini-api")
+                }),
+            ] as [UsageProvider])
+            let manual = ManualProvider(
+                limitProvider: { Preferences.storedManualProviderLimit() },
+                scheduleProvider: { Preferences.storedManualProviderSchedule() }
+            )
+            self.manualProvider = manual
+            allProviders.append(manual)
+            allProviders.append(DeepSeekProvider(web: deepSeek))
+            allProviders.append(contentsOf: webProviders)
+            allProviders.append(contentsOf: customProviders)
+            allProviders.append(contentsOf: remoteProviders)
             preferences.reconcile(discoveredIDs: allProviders.map(\.id))
             let store = UsageStore(
                 providers: allProviders,
@@ -885,6 +886,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .sink { [weak fleet] in fleet?.apply(showsNotchReadings: $0) }
                 .store(in: &cancellables)
 
+            preferences.$splitsTwoProvidersAcrossNotch
+                .dropFirst()
+                .sink { [weak fleet] in fleet?.apply(splitsTwoProvidersAcrossNotch: $0) }
+                .store(in: &cancellables)
+
             preferences.$showsRemainingInNotch
                 .dropFirst()
                 .sink { [weak fleet] in fleet?.apply(showsRemainingInNotch: $0) }
@@ -1355,6 +1361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fleet.apply(weeklyRing: preferences.weeklyRing)
         fleet.apply(weeklyRingDashed: preferences.weeklyRingDashed)
         fleet.apply(showsNotchReadings: preferences.showsNotchReadings)
+        fleet.apply(splitsTwoProvidersAcrossNotch: preferences.splitsTwoProvidersAcrossNotch)
         fleet.apply(weeklyReading: preferences.weeklyReading)
         fleet.apply(showsRemainingInNotch: preferences.showsRemainingInNotch)
         fleet.apply(shutRingsWhenSpent: preferences.shutRingsWhenSpent)

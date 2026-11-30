@@ -994,14 +994,25 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Toggle(L10n.t("Percentage under each ring"),
+                Toggle(sizeIsDecidedByTheHardware
+                       ? L10n.t("Percentage in notch")
+                       : L10n.t("Percentage under each ring"),
                        isOn: $preferences.showsNotchReadings)
                 Text(sizeIsDecidedByTheHardware
-                     ? L10n.t("Merged into your Mac's own notch the bar is exactly as deep as the cutout, so a ring and a percentage under it have to share that depth — showing it draws the rings smaller. Turn it off for the largest rings the cutout has room for.")
+                     ? L10n.t("Merged into your Mac's own notch, one provider places its percentage across the cutout and two split providers show each percentage beside its ring at full ring height. With three or more providers, percentages sit under smaller rings.")
                      : L10n.t("The figure under each ring. Turn it off for rings alone; the number is still a hover away in the card."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if sizeIsDecidedByTheHardware {
+                    Toggle(L10n.t("Split two providers across the notch"),
+                           isOn: $preferences.splitsTwoProvidersAcrossNotch)
+                    Text(L10n.t("With two providers at the top edge, place the first on the left of your Mac's notch and the second on the right, each with its percentage beside it when readings are shown."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 Toggle(L10n.t("Show remaining instead of used"),
                        isOn: $preferences.showsRemainingInNotch)

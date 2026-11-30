@@ -67402,6 +67402,12 @@
             "state": "translated",
             "value": "각 링 아래에 백분율 표시"
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pourcentage sous chaque anneau"
+          }
         }
       }
     },
@@ -79699,6 +79705,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld kun"
+          }
+        }
+      }
+    },
+    "Percentage in notch": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pourcentage dans l’encoche"
+          }
+        }
+      }
+    },
+    "Merged into your Mac's own notch, one provider places its percentage across the cutout and two split providers show each percentage beside its ring at full ring height. With three or more providers, percentages sit under smaller rings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fusionnée avec l’encoche du Mac, l’app affiche le pourcentage en face pour un fournisseur, et à côté de chaque anneau à pleine hauteur pour deux fournisseurs répartis. À partir de trois fournisseurs, les pourcentages passent sous des anneaux plus petits."
+          }
+        }
+      }
+    },
+    "Split two providers across the notch": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Répartir deux fournisseurs de chaque côté de l’encoche"
+          }
+        }
+      }
+    },
+    "With two providers at the top edge, place the first on the left of your Mac's notch and the second on the right, each with its percentage beside it when readings are shown.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec deux fournisseurs en haut de l’écran, place le premier à gauche de l’encoche du Mac et le second à droite, chacun avec son pourcentage à côté lorsque les relevés sont affichés."
           }
         }
       }
