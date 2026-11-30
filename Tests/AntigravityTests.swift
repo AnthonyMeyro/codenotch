@@ -1210,6 +1210,83 @@ final class AntigravityActivityMonitorTests: XCTestCase {
         let absent = root.appendingPathComponent("nowhere")
         XCTAssertTrue(AntigravityActivityMonitor.read(root: absent, staleAfter: 45).isEmpty)
     }
+
+    func testRunningStepStatusTwoStaysBusyAndDoesNotReadAsPermission() throws {
+        let brain = root.appendingPathComponent("brain")
+        try makeTranscript("t-running", in: brain, modified: Date())
+        try writeConversationDB("t-running", in: root, steps: [(1, 14, 3), (2, 132, 2)])
+        let sessions = AntigravityActivityMonitor.read(root: brain, staleAfter: 45)
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(sessions.first?.state, .busy)
+        XCTAssertEqual(sessions.first?.detail, "Working")
+    }
+
+    func testWaitingStepStatusNineReadsAsPermission() throws {
+        let brain = root.appendingPathComponent("brain")
+        try makeTranscript("t-wait", in: brain, modified: Date())
+        try writeConversationDB("t-wait", in: root, steps: [(1, 14, 3), (2, 132, 9), (3, 132, 1)])
+        let sessions = AntigravityActivityMonitor.read(root: brain, staleAfter: 45)
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(sessions.first?.state, .waiting)
+        XCTAssertEqual(sessions.first?.detail, "Permission")
+    }
+
+    func testTransientWaitingInTurboModeDoesNotTriggerWaitingOrChime() throws {
+        let brain = root.appendingPathComponent("brain")
+        let t0 = Date()
+        try makeTranscript("t-turbo", in: brain, modified: t0)
+        try writeConversationDB("t-turbo", in: root, steps: [(1, 14, 3), (2, 132, 9)])
+
+        let monitor = AntigravityActivityMonitor(roots: [brain], interval: 2, staleAfter: 45,
+                                                 waitingConfirmationDelay: 1.5)
+        monitor.poll(now: t0)
+        XCTAssertEqual(monitor.sessions.first?.state, .busy,
+                       "first brief sighting of status 9 must stay busy during confirmation grace")
+
+        // Turbo auto-accepts the step before the confirmation window elapses.
+        try writeConversationDB("t-turbo", in: root, steps: [(1, 14, 3), (2, 132, 2)])
+        monitor.poll(now: t0.addingTimeInterval(2.0))
+        XCTAssertEqual(monitor.sessions.first?.state, .busy)
+
+        // If the exact same step truly stays blocked past confirmationDelay, promote to waiting.
+        let t2 = t0.addingTimeInterval(4.0)
+        try writeConversationDB("t-turbo", in: root, steps: [(1, 14, 3), (2, 132, 3), (3, 132, 9)])
+        monitor.poll(now: t2)
+        XCTAssertEqual(monitor.sessions.first?.state, .busy)
+        monitor.poll(now: t2.addingTimeInterval(1.6))
+        XCTAssertEqual(monitor.sessions.first?.state, .waiting)
+    }
+
+    private func makeTranscript(_ name: String, in brain: URL, modified: Date,
+                                content: String = "{\"type\": \"USER_INPUT\"}") throws {
+        let dir = brain.appendingPathComponent("\(name)/.system_generated/logs")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("transcript.jsonl")
+        try content.write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: modified],
+                                              ofItemAtPath: file.path)
+    }
+
+    private func writeConversationDB(
+        _ id: String,
+        in flavour: URL,
+        steps: [(idx: Int, stepType: Int, status: Int)]
+    ) throws {
+        let convDir = flavour.appendingPathComponent("conversations")
+        try FileManager.default.createDirectory(at: convDir, withIntermediateDirectories: true)
+        let dbURL = convDir.appendingPathComponent("\(id).db")
+        if FileManager.default.fileExists(atPath: dbURL.path) {
+            try FileManager.default.removeItem(at: dbURL)
+        }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbURL.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER);", nil, nil, nil), SQLITE_OK)
+        for step in steps {
+            let sql = "INSERT INTO steps (idx, step_type, status) VALUES (\(step.idx), \(step.stepType), \(step.status));"
+            XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        }
+    }
 }
 
 /// The "Open" button on an account row. The reading is borrowed from an app on
